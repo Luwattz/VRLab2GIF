@@ -1,0 +1,4 @@
+interface:
+  display_name: "VRLab2GIF 界面设计与验收"
+  short_description: "按项目设计规范改动 Tk 界面，渲染三档窗口、检查截图并修复布局"
+  default_prompt: "使用 $vrlab2gif-ui 修改并验证 VRLab2GIF 界面，检查三档窗口和深浅主题。"

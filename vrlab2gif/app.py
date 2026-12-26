@@ -17,6 +17,7 @@ from PIL import Image, ImageTk
 from tkinterdnd2 import COPY, DND_FILES, REFUSE_DROP, TkinterDnD
 
 from . import COPYRIGHT, __version__
+from .design_tokens import Breakpoint, Grid, Radius, Size, Space
 from .core import AngleFilters, ConversionCancelled, create_gifs
 from .native import (NATIVE_EXTENSIONS, VRLabRegistrationError, check_native_registration,
                      create_native_gifs, validate_native_source)
@@ -54,6 +55,9 @@ class GifCreatorApp:
         self._editable_widgets: list[ttk.Widget] = []
         self.page_var = tk.StringVar(value="settings")
         self.filter_tab_var = tk.StringVar(value="角度筛选")
+        self._compact = False
+        self._short = False
+        self._roomy = False
         self._parameters_stacked: bool | None = None
         self._last_auto_output = ""
         self.filter_summary_var = tk.StringVar(value="不限角度")
@@ -77,12 +81,13 @@ class GifCreatorApp:
         p = self.appearance.px
         self.work_area = window_work_area(root)
         left, top, desktop_width, desktop_height = self.work_area
-        width = min(p(700), round(desktop_width * 0.60))
-        height = min(p(450), round(desktop_height * 0.68))
+        width = min(p(Size.default[0]), round(desktop_width * Size.desktop_fraction[0]))
+        height = min(p(Size.default[1]), round(desktop_height * Size.desktop_fraction[1]))
         x, y = left + (desktop_width - width) // 2, top + (desktop_height - height) // 2
         self.root.geometry(f"{width}x{height}{x:+d}{y:+d}")
-        self.root.minsize(min(p(540), width), min(p(340), height))
+        self.root.minsize(min(p(Size.minimum[0]), desktop_width), min(p(Size.minimum[1]), desktop_height))
         self.create_widgets()
+        self.root.bind("<Configure>", self._reflow_window, add="+")
         self.appearance.subscribe(self._refresh_colors)
         self.appearance.subscribe(self._refresh_header)
         from .theme_scene import ThemeScene
@@ -123,7 +128,7 @@ class GifCreatorApp:
         c = self.appearance.colors
         self.log_text.configure(
             background=c.surface, foreground=c.secondary,
-            selectbackground=c.selection, selectforeground="#ffffff", insertbackground=c.text,
+            selectbackground=c.selection, selectforeground=c.on_primary, insertbackground=c.text,
         )
         self.log_text.tag_configure("success", foreground=c.success)
         self.log_text.tag_configure("error", foreground=c.error)
@@ -157,7 +162,7 @@ class GifCreatorApp:
                 self._window_icons.append(ImageTk.PhotoImage(
                     icon.resize((size, size), Image.Resampling.LANCZOS), master=self.root,
                 ))
-            size = self.appearance.px(34)
+            size = self.appearance.px(Size.logo)
             self.header_icon = ImageTk.PhotoImage(
                 icon.resize((size, size), Image.Resampling.LANCZOS), master=self.root,
             )
@@ -171,50 +176,48 @@ class GifCreatorApp:
         p = self.appearance.px
         c = self.appearance.colors
         main = self.main_frame = tk.Frame(self.root, background=c.background, borderwidth=0)
-        main.pack(fill=tk.BOTH, expand=True, padx=(p(16), p(16)), pady=(p(12), p(8)))
+        main.pack(fill=tk.BOTH, expand=True)
         main.columnconfigure(0, weight=1)
         main.rowconfigure(1, weight=1)
 
         heading = self.heading = tk.Frame(main, background=c.background, borderwidth=0)
-        heading.grid(row=0, column=0, sticky="ew", pady=(0, p(8)))
+        heading.grid(row=0, column=0, sticky="ew", pady=(0, p(Space.sm)))
         text_column = 1 if self.header_icon is not None else 0
         heading.columnconfigure(text_column, weight=1)
         self.icon_label = None
         if self.header_icon is not None:
             self.icon_label = ttk.Label(heading, image=self.header_icon, style="Window.TLabel")
-            self.icon_label.grid(row=0, column=0, padx=(0, p(10)))
+            self.icon_label.grid(row=0, column=0, padx=(0, p(Space.compact)))
         title_line = self.title_line = tk.Frame(heading, background=c.background, borderwidth=0)
         title_line.grid(row=0, column=text_column, sticky="w")
         self.title_label = ttk.Label(title_line, text="视角合成器", style="Title.TLabel")
         self.title_label.grid(row=0, column=0, sticky="w")
         self.version_label = ttk.Label(title_line, text=f"v{__version__}", style="Subtitle.TLabel")
-        self.version_label.grid(row=0, column=1, sticky="sw", padx=(p(10), 0), pady=(0, p(3)))
+        self.version_label.grid(row=0, column=1, sticky="sw", padx=(p(Space.compact), 0), pady=(0, p(3)))
         self.navigation = SegmentedPages(
             heading, self.appearance, self.page_var,
             [("settings", "生成设置"), ("filters", self.filter_tab_var), ("logs", "运行日志")],
             self.select_page,
         )
         self.navigation.grid(row=1, column=0, columnspan=text_column + 2,
-                             sticky="ew", pady=(p(10), 0))
+                             sticky="ew", pady=(p(Space.compact), 0))
         self.page_buttons = self.navigation.buttons
         self.theme_switch = ThemeSwitch(heading, self.appearance, self.dark_mode_var, self.toggle_theme)
-        self.theme_switch.grid(row=0, column=text_column + 1, sticky="e", padx=(p(8), 0))
+        self.theme_switch.grid(row=0, column=text_column + 1, sticky="e", padx=(p(Space.sm), 0))
 
         pages = self.pages_frame = ttk.Frame(main, style="Window.TFrame")
         pages.grid(row=1, column=0, sticky="nsew")
-        pages.rowconfigure(0, weight=1)
-        pages.columnconfigure(0, weight=1)
         self.page_areas = {name: ScrollArea(pages, self.appearance) for name in self.page_buttons}
         for area in self.page_areas.values():
             area.content.columnconfigure(0, weight=1)
         page = self.page_areas["settings"].content
         page.columnconfigure(0, weight=1)
 
-        self.settings_card = RoundedCard(page, self.appearance, padding=10)
+        self.settings_card = RoundedCard(page, self.appearance, padding=Grid.form)
         self.settings_card.grid(row=0, column=0, sticky="ew")
         settings = self.settings_card.content
         settings.columnconfigure(1, weight=1)
-        self.drop_surface = tk.Canvas(settings, height=p(112), width=1,
+        self.drop_surface = tk.Canvas(settings, height=1, width=1,
                                       highlightthickness=0, background=c.surface)
         self.drop_surface.grid(row=0, column=0, columnspan=3, sticky="ew")
         self._drop_border = self.drop_surface.create_polygon(0, 0, 0, 0, smooth=True)
@@ -233,65 +236,63 @@ class GifCreatorApp:
         self._drop_output_button_window = self.drop_surface.create_window(0, 0, window=self.output_browse_button, anchor="e")
         self.drop_surface.bind("<Configure>", self._layout_drop_area)
         self.source_hint = self._hint(settings, "PNG 文件夹可直接转换；视角文件需要本机 Ansys VRLab 及授权。",
-                                      row=1, columnspan=3, padx=p(12), pady=(p(2), 0))
+                                      row=1, columnspan=3, padx=p(Space.md), pady=(0, p(Space.tight)))
         self.registration_notice = ttk.Frame(settings)
         self.registration_notice.columnconfigure(0, weight=1)
         self.registration_label = self._hint(self.registration_notice, "未检测到可用的 VRLab COM 注册。",
-                                             row=0, padx=(0, p(6)))
+                                             row=0, padx=(0, p(Space.tight)))
         self.registration_label.configure(foreground=c.error)
         self.registration_help_button = self._track(ttk.Button(
             self.registration_notice, text="注册指引…", command=self.show_registration_guide,
             style="Inline.TButton", takefocus=True))
-        self.registration_help_button.grid(row=0, column=1, padx=(0, p(6)))
+        self.registration_help_button.grid(row=0, column=1, padx=(0, p(Space.tight)))
         self.registration_png_button = self._track(ttk.Button(
             self.registration_notice, text="改用 PNG…", command=self.ask_input_dir,
             style="Inline.TButton", takefocus=True))
         self.registration_png_button.grid(row=0, column=2)
 
         self.parameters_frame = ttk.Frame(settings)
-        self.parameters_frame.grid(row=2, column=0, columnspan=3, sticky="ew", padx=p(12))
-        self.parameters_frame.columnconfigure(0, weight=1, uniform="parameters")
-        self.parameters_frame.columnconfigure(1, weight=1, uniform="parameters")
+        self.parameters_frame.grid(row=2, column=0, columnspan=3, sticky="ew", padx=p(Space.md))
+        self.parameters_frame.columnconfigure(0, weight=Grid.half, uniform="parameters")
+        self.parameters_frame.columnconfigure(1, weight=Grid.half, uniform="parameters")
         self.delay_group = ttk.Frame(self.parameters_frame)
         self.font_group = ttk.Frame(self.parameters_frame)
-        self.delay_group.columnconfigure(0, weight=1)
-        self.font_group.columnconfigure(0, weight=1)
-        ttk.Label(self.delay_group, text="每帧延时").grid(row=0, column=0, sticky="w", padx=(0, p(8)))
-        self.delay_entry = self._track(ttk.Entry(self.delay_group, textvariable=self.delay_var, width=6, justify="right", style="Apple.TEntry"))
+        ttk.Label(self.delay_group, text="每帧延时").grid(row=0, column=0, sticky="w", padx=(0, p(Grid.gutter)))
+        self.delay_entry = self._track(ttk.Entry(self.delay_group, textvariable=self.delay_var, width=Size.field_chars, justify="right", style="Apple.TEntry"))
         self.delay_entry.grid(row=0, column=1, sticky="ew")
-        ttk.Label(self.delay_group, text="ms", style="Hint.TLabel").grid(row=0, column=2, padx=(p(6), 0))
-        ttk.Label(self.font_group, text="文字大小").grid(row=0, column=0, sticky="w", padx=(0, p(8)))
-        self.font_size_entry = self._track(ttk.Entry(self.font_group, textvariable=self.font_size_var, width=6, justify="right", style="Apple.TEntry"))
+        ttk.Label(self.delay_group, text="ms", style="Hint.TLabel").grid(row=0, column=2, padx=(p(Space.tight), 0))
+        ttk.Label(self.font_group, text="文字大小").grid(row=0, column=0, sticky="w", padx=(0, p(Grid.gutter)))
+        self.font_size_entry = self._track(ttk.Entry(self.font_group, textvariable=self.font_size_var, width=Size.field_chars, justify="right", style="Apple.TEntry"))
         self.font_size_entry.grid(row=0, column=1, sticky="ew")
-        ttk.Label(self.font_group, text="px", style="Hint.TLabel").grid(row=0, column=2, padx=(p(6), 0))
+        ttk.Label(self.font_group, text="px", style="Hint.TLabel").grid(row=0, column=2, padx=(p(Space.tight), 0))
         self.parameters_frame.bind("<Configure>", self._reflow_parameters)
 
-        self.filters_card = RoundedCard(self.page_areas["filters"].content, self.appearance, padding=12)
+        self.filters_card = RoundedCard(self.page_areas["filters"].content, self.appearance, padding=Grid.card)
         self.filters_card.grid(row=0, column=0, sticky="ew")
         filter_content = self.filters_card.content
         filter_content.columnconfigure(0, weight=1)
         filter_heading = ttk.Frame(filter_content)
-        filter_heading.grid(row=0, column=0, sticky="ew", pady=(0, p(8)))
+        filter_heading.grid(row=0, column=0, sticky="ew", pady=(0, p(Space.sm)))
         filter_heading.columnconfigure(1, weight=1)
         ttk.Label(filter_heading, text="角度筛选", style="Section.TLabel").grid(row=0, column=0, sticky="w")
         self.filter_summary_label = ttk.Label(filter_heading, textvariable=self.filter_summary_var, style="Hint.TLabel")
-        self.filter_summary_label.grid(row=0, column=1, sticky="e", padx=p(6))
+        self.filter_summary_label.grid(row=0, column=1, sticky="e", padx=p(Space.tight))
 
         self.filters_frame = ttk.Frame(filter_content)
         self.filters_frame.grid(row=1, column=0, sticky="ew")
         self.filters_frame.columnconfigure(1, weight=1)
         self.filters_frame.columnconfigure(3, weight=1)
-        ttk.Label(self.filters_frame, text="最小值", style="Hint.TLabel").grid(row=0, column=1, sticky="w", pady=(0, p(4)))
-        ttk.Label(self.filters_frame, text="最大值", style="Hint.TLabel").grid(row=0, column=3, sticky="w", pady=(0, p(4)))
+        ttk.Label(self.filters_frame, text="最小值", style="Hint.TLabel").grid(row=0, column=1, sticky="w", pady=(0, p(Space.xs)))
+        ttk.Label(self.filters_frame, text="最大值", style="Hint.TLabel").grid(row=0, column=3, sticky="w", pady=(0, p(Space.xs)))
         for row, label, minimum, maximum in (
             (1, "水平 H", self.h_min_var, self.h_max_var),
             (2, "垂直 V", self.v_min_var, self.v_max_var),
         ):
-            ttk.Label(self.filters_frame, text=label).grid(row=row, column=0, sticky="w", padx=(0, p(12)), pady=(0, p(6)))
-            self._track(ttk.Entry(self.filters_frame, textvariable=minimum, style="Apple.TEntry", width=1)).grid(row=row, column=1, sticky="ew", pady=(0, p(6)))
-            ttk.Label(self.filters_frame, text="至", style="Hint.TLabel").grid(row=row, column=2, padx=p(8), pady=(0, p(6)))
-            self._track(ttk.Entry(self.filters_frame, textvariable=maximum, style="Apple.TEntry", width=1)).grid(row=row, column=3, sticky="ew", pady=(0, p(6)))
-            ttk.Label(self.filters_frame, text="°", style="Hint.TLabel").grid(row=row, column=4, padx=(p(6), 0), pady=(0, p(6)))
+            ttk.Label(self.filters_frame, text=label).grid(row=row, column=0, sticky="w", padx=(0, p(Space.md)), pady=(0, p(Space.tight)))
+            self._track(ttk.Entry(self.filters_frame, textvariable=minimum, style="Apple.TEntry", width=1)).grid(row=row, column=1, sticky="ew", pady=(0, p(Space.tight)))
+            ttk.Label(self.filters_frame, text="至", style="Hint.TLabel").grid(row=row, column=2, padx=p(Space.sm), pady=(0, p(Space.tight)))
+            self._track(ttk.Entry(self.filters_frame, textvariable=maximum, style="Apple.TEntry", width=1)).grid(row=row, column=3, sticky="ew", pady=(0, p(Space.tight)))
+            ttk.Label(self.filters_frame, text="°", style="Hint.TLabel").grid(row=row, column=4, padx=(p(Space.tight), 0), pady=(0, p(Space.tight)))
         filter_footer = ttk.Frame(self.filters_frame)
         filter_footer.grid(row=3, column=0, columnspan=5, sticky="ew")
         filter_footer.columnconfigure(0, weight=1)
@@ -301,50 +302,60 @@ class GifCreatorApp:
 
         log_page = self.page_areas["logs"].content
         log_page.rowconfigure(0, weight=1)
-        self.logs_card = RoundedCard(log_page, self.appearance, padding=12)
+        self.logs_card = RoundedCard(log_page, self.appearance, padding=Grid.card)
         self.logs_card.grid(row=0, column=0, sticky="nsew")
         logs = self.logs_card.content
         logs.columnconfigure(0, weight=1)
         logs.rowconfigure(1, weight=1)
-        ttk.Label(logs, text="运行日志", style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, p(6)))
+        ttk.Label(logs, text="运行日志", style="Section.TLabel").grid(row=0, column=0, sticky="w", pady=(0, p(Space.tight)))
+        line_inset = p(Size.log_inset)
+        self._log_line = int(self.root.tk.call("font", "metrics", "TkTextFont", "-linespace")) + 2 * line_inset
         self.log_text = tk.Text(
-            logs, state="disabled", wrap="word", height=3, width=1, relief="flat", borderwidth=0,
+            logs, state="disabled", wrap="word", height=1, width=1, relief="flat", borderwidth=0,
             highlightthickness=0, background=c.surface, foreground=c.secondary,
-            selectbackground=c.selection, selectforeground="#ffffff", insertbackground=c.text, font="TkTextFont",
-            padx=0, pady=0, spacing1=p(1), spacing3=p(1),
+            selectbackground=c.selection, selectforeground=c.on_primary, insertbackground=c.text, font="TkTextFont",
+            padx=0, pady=0, spacing1=line_inset, spacing2=2*line_inset, spacing3=line_inset,
         )
         self.log_text.grid(row=1, column=0, sticky="nsew")
+        self.log_text.bind("<Configure>", self._fit_log_lines)
         self.log_scrollbar = ttk.Scrollbar(logs, orient="vertical", command=self.log_text.yview,
                                            style="Apple.Vertical.TScrollbar")
-        self.log_scrollbar.grid(row=1, column=1, sticky="ns", padx=(p(6), 0))
+        self.log_scrollbar.grid(row=1, column=1, sticky="ns", padx=(p(Space.tight), 0))
         self.log_text.configure(yscrollcommand=self._sync_log_scrollbar)
         self.log_text.tag_configure("success", foreground=c.success)
         self.log_text.tag_configure("error", foreground=c.error)
         self.log_message("准备就绪。选择或拖入视角文件 / PNG 文件夹。")
 
-        self.actions_card = RoundedCard(main, self.appearance, padding=12)
-        self.actions_card.grid(row=2, column=0, sticky="ew", pady=(p(10), 0))
+        self.actions_card = RoundedCard(main, self.appearance, padding=Grid.card)
+        self.actions_card.grid(row=2, column=0, sticky="ew", pady=(p(Space.compact), 0))
         actions = self.actions_card.content
         actions.columnconfigure(0, weight=1)
         self.status_label = self._hint(actions, "", row=0)
         self.status_label.configure(textvariable=self.status_var)
         self.progress_bar = ttk.Progressbar(actions, variable=self.progress_var, maximum=1, mode="determinate", style="Apple.Horizontal.TProgressbar")
-        self.progress_bar.grid(row=1, column=0, sticky="ew", pady=(p(6), p(8)))
-        controls = ttk.Frame(actions)
+        self.progress_bar.grid(row=1, column=0, sticky="ew", pady=(p(Space.tight), p(Space.sm)))
+        controls = self.controls = ttk.Frame(actions)
         controls.grid(row=2, column=0, sticky="ew")
         controls.columnconfigure(2, weight=1)
         self.open_output_button = self._track(ttk.Button(controls, text="打开输出", command=self.open_output_dir, style="Secondary.TButton", takefocus=True))
         self.open_output_button.grid(row=0, column=0)
         self.ppt_button = self._track(ttk.Button(controls, text="导出 PPT…", command=self.ask_export_ppt,
                                                 style="Secondary.TButton", state="disabled", takefocus=True))
-        self.ppt_button.grid(row=0, column=1, padx=(p(6), 0))
+        self.ppt_button.grid(row=0, column=1, padx=(p(Space.tight), 0))
         self.cancel_button = ttk.Button(controls, text="取消", command=self.cancel_processing, state="disabled", style="Secondary.TButton", takefocus=True)
-        self.cancel_button.grid(row=0, column=3, padx=(p(4), p(6)))
+        self.cancel_button.grid(row=0, column=3, padx=(p(Space.xs), p(Space.tight)))
         self.cancel_button.grid_remove()
         self.start_button = self._track(ttk.Button(controls, text="开始生成 GIF", command=self.start_processing, style="Primary.TButton", takefocus=True))
         self.start_button.grid(row=0, column=4)
-        ttk.Label(main, text=COPYRIGHT, style="Footer.TLabel").grid(row=3, column=0, sticky="e", pady=(p(5), 0))
+        ttk.Label(main, text=COPYRIGHT, style="Footer.TLabel").grid(row=3, column=0, sticky="e", pady=(p(Space.xs), 0))
         self.select_page("settings")
+
+    def _fit_log_lines(self, event: tk.Event) -> None:
+        # The live log follows its tail. Leave the fractional last line in
+        # the bottom margin instead of clipping the first line through its text.
+        height = self.log_text.master.grid_bbox(0, 1)[3]
+        if height >= self._log_line and event.height % self._log_line:
+            self.log_text.grid_configure(pady=(0, height % self._log_line))
 
     def _sync_log_scrollbar(self, first: str, last: str) -> None:
         self.log_scrollbar.set(first, last)
@@ -360,16 +371,71 @@ class GifCreatorApp:
         label = ttk.Label(parent, text=text, style="Hint.TLabel", wraplength=200, anchor="w")
         label.grid(column=0, sticky="ew", **grid_options)
         # Adapt prose to the allocated width instead of widening the window.
-        label.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width)))
+        label.bind("<Configure>", lambda event: label.configure(wraplength=max(1, event.width - 4)))
         return label
 
+    def _reflow_window(self, event: tk.Event) -> None:
+        p = self.appearance.px
+        if event.widget is self.root:
+            tier = int(event.width >= p(Breakpoint.medium)) + int(event.width >= p(Breakpoint.expanded))
+            margin = max(p(Grid.margins[tier]), (event.width - p(Grid.max_width) + 1) // 2)
+            compact, short = tier == 0, event.height < p(Breakpoint.short)
+            roomy_at = p(Breakpoint.roomy_compact if compact else Breakpoint.roomy)
+            # Keep navigation stationary across pages, even as the log expands.
+            top = p(Space.md) + max(0, event.height - roomy_at) // 3
+            self.main_frame.pack_configure(padx=margin, pady=(top, p(Space.sm)))
+            if (compact, short) != (self._compact, self._short):
+                self._compact, self._short = compact, short
+                self._layout_controls()
+                self._update_filter_summary()
+            roomy = event.height >= roomy_at
+            if roomy != self._roomy:
+                self._roomy = roomy
+                for card in (self.actions_card, self.settings_card, self.filters_card, self.logs_card):
+                    pad = Grid.form if card is self.settings_card else Grid.card
+                    inset = p(pad + (Space.sm if roomy else 0))
+                    card.content.pack_configure(padx=inset, pady=inset)
+                self.heading.grid_configure(pady=(0, p(Space.lg if roomy else Space.sm)))
+                self.actions_card.grid_configure(pady=(p(Space.lg if roomy else Space.compact), 0))
+        elif event.widget is self.heading:
+            required = (self.title_label.winfo_reqwidth() + self.version_label.winfo_reqwidth()
+                        + self.theme_switch.width + p(Space.sm) + p(Space.compact))
+            if self.icon_label is not None:
+                required += self.icon_label.winfo_reqwidth() + p(Space.compact)
+            if event.width < required:
+                self.version_label.grid_remove()
+            else:
+                self.version_label.grid()
+
+    def _layout_controls(self) -> None:
+        p = self.appearance.px
+        self.start_button.configure(text="生成 GIF" if self._compact and self._short else "开始生成 GIF")
+        if self._compact and not self._short:
+            self.controls.columnconfigure(2, weight=0)
+            for col in (0, 1):
+                self.controls.columnconfigure(col, weight=Grid.half, uniform="actions")
+            self.open_output_button.grid(row=0, column=0, sticky="ew")
+            self.ppt_button.grid(row=0, column=1, sticky="ew")
+            self.cancel_button.grid(row=1, column=0, sticky="ew", padx=0, pady=(p(Space.xs), 0))
+            self.start_button.grid(row=1, column=int(self._processing),
+                                   columnspan=1 if self._processing else 2, sticky="ew",
+                                   padx=(p(Space.tight) if self._processing else 0, 0), pady=(p(Space.xs), 0))
+        else:
+            self.controls.columnconfigure(2, weight=1)
+            for col in (0, 1):
+                self.controls.columnconfigure(col, weight=0, uniform="")
+            self.cancel_button.grid(row=0, column=3, padx=(p(Space.xs), p(Space.tight)), pady=0)
+            self.start_button.grid(row=0, column=4, columnspan=1, padx=0, pady=0)
+        if not self._processing:
+            self.cancel_button.grid_remove()
+
     def _reflow_parameters(self, event: tk.Event) -> None:
-        stacked = event.width < self.appearance.px(540)
+        stacked = event.width < self.appearance.px(Breakpoint.parameters)
         if stacked == self._parameters_stacked:
             return
         self._parameters_stacked = stacked
-        self.delay_group.grid(row=0, column=0, columnspan=2 if stacked else 1, sticky="ew", padx=(0, 0 if stacked else self.appearance.px(12)))
-        self.font_group.grid(row=1 if stacked else 0, column=0 if stacked else 1, columnspan=2 if stacked else 1, sticky="ew", pady=(self.appearance.px(8) if stacked else 0, 0))
+        self.delay_group.grid(row=0, column=0, columnspan=2 if stacked else 1, sticky="ew", padx=(0, 0 if stacked else self.appearance.px(Grid.gutter)))
+        self.font_group.grid(row=1 if stacked else 0, column=0 if stacked else 1, columnspan=2 if stacked else 1, sticky="ew", pady=(self.appearance.px(Space.sm) if stacked else 0, 0))
 
     @property
     def scroll_area(self) -> ScrollArea:
@@ -384,12 +450,15 @@ class GifCreatorApp:
             key != name and (str(focused) == str(area) or str(focused).startswith(str(area) + "."))
             for key, area in self.page_areas.items()
         )
+        # Only the visible page contributes a size request. Pack also maps
+        # the replacement when the parent stays at the same clamped height.
         for key, area in self.page_areas.items():
-            if key == name:
-                area.grid(row=0, column=0, sticky="nsew")
-            else:
-                area.grid_remove()
+            if key != name:
+                area.pack_forget()
+        self.page_areas[name].pack(fill="both", expand=True)
         self.page_var.set(name)
+        # Keep actions beside short forms. Give the log all available space.
+        self.main_frame.rowconfigure(4, weight=0 if name == "logs" else Grid.spare_weight)
         if hidden_focus:
             self.page_buttons[name].focus_set()
 
@@ -407,18 +476,19 @@ class GifCreatorApp:
 
     def _update_filter_summary(self, *args: str) -> None:
         values = [variable.get().strip() for variable in (self.h_min_var, self.h_max_var, self.v_min_var, self.v_max_var)]
+        tab = "筛选" if self._compact else "角度筛选"
         try:
             parsed = [self._parse_angle(value, "角度") for value in values]
             AngleFilters(*parsed)
         except ValueError:
             self._filter_summary_invalid = True
             self.filter_summary_var.set("范围需检查")
-            self.filter_tab_var.set("角度筛选 · 检查")
+            self.filter_tab_var.set(f"{tab} · 检查")
             self.filter_summary_label.configure(foreground=self.appearance.colors.error)
         else:
             self._filter_summary_invalid = False
             h_active, v_active = any(values[:2]), any(values[2:])
-            self.filter_tab_var.set("角度筛选 · 已设" if h_active or v_active else "角度筛选")
+            self.filter_tab_var.set(f"{tab} · 已设" if h_active or v_active else "角度筛选")
             self.filter_summary_var.set(
                 "不限角度" if not (h_active or v_active)
                 else f"H {'已限制' if h_active else '不限'} · V {'已限制' if v_active else '不限'}"
@@ -478,7 +548,12 @@ class GifCreatorApp:
             if not folder:
                 validate_native_source(source)
         except (ValueError, OSError) as exc:
-            self.status_var.set(str(exc))
+            # File errors may include an entire long path. Keep the actions
+            # reachable and preserve the full diagnostic in the log.
+            message = str(exc)
+            if len(message) > 48:
+                message = "输入文件不存在，请查看运行日志。" if message.startswith("输入文件不存在") else "无法使用此输入，请查看运行日志。"
+            self.status_var.set(message)
             self._set_status_tone("error")
             self.log_message(f"选择失败：{exc}")
             return False
@@ -486,7 +561,8 @@ class GifCreatorApp:
         self.select_page("settings")
         self.input_entry.xview_moveto(1)
         self.output_entry.xview_moveto(1)
-        self.status_var.set(f"已选择 {source.name}，点击开始生成 GIF。")
+        name = source.name if len(source.name) <= 24 else source.name[:12] + "…" + source.name[-10:]
+        self.status_var.set(f"已选择 {name}，点击开始生成 GIF。")
         self._set_status_tone("accent")
         self.log_message(f"输入{'文件夹' if folder else '文件'}：{source}")
         self.log_message(f"输出文件夹：{self.output_dir_var.get()}")
@@ -502,11 +578,13 @@ class GifCreatorApp:
             return
         self.source_hint.grid_remove()
         self.registration_notice.grid(row=1, column=0, columnspan=3, sticky="ew",
-                                      padx=self.appearance.px(12), pady=0)
+                                      padx=self.appearance.px(Space.md), pady=0)
         self.status_var.set("VRLab COM 注册不可用：查看注册指引，或改用 PNG 文件夹。")
         self._set_status_tone("error")
         if str(previous) != str(issue):
             self.log_message(f"VRLab 注册检查失败：{issue}")
+        if self.page_var.get() == "settings" and self.root.winfo_viewable():
+            self.scroll_area.reveal(self.registration_notice)
 
     def _check_registration_for_input(self, png_folder: bool, *, show_dialog: bool = False) -> bool:
         if png_folder or sys.platform != "win32":
@@ -530,40 +608,50 @@ class GifCreatorApp:
 
     def _layout_drop_area(self, event: tk.Event) -> None:
         p = self.appearance.px
-        w, h, r = event.width - 1, event.height - 1, p(10)
+        w, h, r = event.width - 1, event.height - 1, p(Radius.button)
         self.drop_surface.coords(self._drop_border, 1, r, 1, 1, r, 1, w-r, 1,
                                  w, 1, w, r, w, h-r, w, h, w-r, h, r, h, 1, h, 1, h-r)
         # Reserve the same inset at rest and while dragging: the highlight
         # must surround the form without touching its labels or buttons.
-        padding = p(12)
+        padding = p(Space.md)
         self._paint_drop_area()
         self.drop_surface.itemconfigure(self._drop_title, width=max(1, w-2*padding))
         title_bounds = self.drop_surface.bbox(self._drop_title)
         title_height = title_bounds[3]-title_bounds[1]
-        self.drop_surface.coords(self._drop_title, padding, padding+title_height/2)
+        inset = p(Space.md if self._roomy else Space.sm)
+        self.drop_surface.coords(self._drop_title, padding, inset+title_height/2)
         row_height = max(widget.winfo_reqheight() for widget in
                          (self.input_entry, self.input_browse_button, self.input_folder_button,
                           self.output_entry, self.output_browse_button))
-        input_y = padding + title_height + p(6) + row_height/2
-        output_y = input_y + row_height + p(6)
-        needed_height = math.ceil(output_y + row_height/2 + padding)
-        if int(self.drop_surface.cget("height")) != needed_height:
-            self.drop_surface.configure(height=needed_height)
+        gap = p(Space.sm if self._compact or self._roomy else Space.tight)
+        input_y = inset + title_height + gap + row_height/2
         label_width = max(self.drop_surface.bbox(label)[2]-self.drop_surface.bbox(label)[0]
                           for label in (self._input_label, self._output_label))
-        path_left = padding + label_width + p(12)
+        path_left = padding + label_width + p(Grid.gutter)
+        right = w - padding
         folder_width = self.input_folder_button.winfo_reqwidth()
-        button_width = self.input_browse_button.winfo_reqwidth() + folder_width + p(6)
-        right = w-padding
-        path_width = max(1, right-path_left-button_width-p(10))
+        button_width = self.input_browse_button.winfo_reqwidth() + gap + folder_width
+        stacked = self._compact or right - path_left < button_width + gap + p(Size.min_path)
+        if stacked:
+            button_width = max(1, right - padding)
+            folder_width = max(1, (button_width - gap) // 2)
+        path_width = max(1, right - path_left - (0 if stacked else button_width + gap))
+        step = row_height + gap
+        offset = step if stacked else 0
+        output_y = input_y + step + offset + (p(Space.sm) if stacked else 0)
+        needed_height = math.ceil(output_y + offset + row_height/2 + inset)
+        if int(self.drop_surface.cget("height")) != needed_height:
+            self.drop_surface.configure(height=needed_height)
         self.drop_surface.coords(self._input_label, padding, input_y)
         self.drop_surface.coords(self._output_label, padding, output_y)
-        self.drop_surface.coords(self._drop_folder_window, right, input_y)
-        self.drop_surface.coords(self._drop_button_window, right-p(6)-folder_width, input_y)
+        self.drop_surface.coords(self._drop_folder_window, right, input_y + offset)
+        self.drop_surface.coords(self._drop_button_window, right-gap-folder_width, input_y + offset)
+        self.drop_surface.itemconfigure(self._drop_folder_window, width=folder_width)
+        self.drop_surface.itemconfigure(self._drop_button_window, width=max(1, button_width-gap-folder_width))
         for window, center in ((self._drop_entry_window, input_y), (self._drop_output_window, output_y)):
             self.drop_surface.coords(window, path_left, center)
             self.drop_surface.itemconfigure(window, width=path_width)
-        self.drop_surface.coords(self._drop_output_button_window, right, output_y)
+        self.drop_surface.coords(self._drop_output_button_window, right, output_y + offset)
         self.drop_surface.itemconfigure(self._drop_output_button_window, width=button_width)
 
     def _paint_drop_area(self) -> None:
@@ -839,10 +927,7 @@ class GifCreatorApp:
             widget.configure(state="disabled" if processing else "normal")
         self.ppt_button.configure(state="normal" if not processing and self._completed_gifs else "disabled")
         self.cancel_button.configure(state="normal" if processing else "disabled")
-        if processing:
-            self.cancel_button.grid()
-        else:
-            self.cancel_button.grid_remove()
+        self._layout_controls()
 
     def cancel_processing(self) -> None:
         if not self._processing or self._cancel_event.is_set():

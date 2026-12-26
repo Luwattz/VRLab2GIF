@@ -7,6 +7,7 @@ import tkinter as tk
 
 from PIL import Image, ImageDraw
 
+from .design_tokens import Radius, Size
 from .palette_image import PaletteImage
 from .motion_timing import MotionTiming
 
@@ -85,7 +86,7 @@ class PageSegment(tk.Canvas):
 class SlidingSegments(tk.Canvas):
     def __init__(self, parent, appearance, variable, choices, command):
         from .theme_switch import system_motion_enabled
-        super().__init__(parent, width=appearance.px(440), height=appearance.px(36),
+        super().__init__(parent, width=1, height=appearance.px(Size.navigation),
                          highlightthickness=0, borderwidth=0, takefocus=False)
         self.appearance, self.variable, self.command = appearance, variable, command
         self.keys = [key for key, _ in choices]
@@ -115,16 +116,16 @@ class SlidingSegments(tk.Canvas):
             return
         if self._size != (width, height):
             self._size = width, height
-            self.inset = p(3)
+            self.inset = p(Size.segment_inset)
             self.segment_width = (width-2*self.inset)/len(self.keys)
             tracks, thumbs = [], []
-            for mode, c in PALETTES.items():
-                track = "#2a2a2f" if mode == "dark" else "#e8e8ed"
-                selected = "#50505b" if mode == "dark" else "#ffffff"
-                tracks.append(tuple(_rounded(width, height, p(11), track, border, c.background)
+            for c in PALETTES.values():
+                track = c.track
+                selected = c.selected
+                tracks.append(tuple(_rounded(width, height, p(Radius.track), track, border, c.background)
                                     for border in (c.border, c.accent)))
                 thumbs.append(_rounded(round(self.segment_width), height-2*self.inset,
-                                       p(8), selected, selected))
+                                       p(Radius.thumb), selected, c.accent))
             self._tracks = tuple(PaletteImage(self, dark, light) for dark, light in zip(*tracks))
             self._thumb = PaletteImage(self, *thumbs)
             for index, key in enumerate(self.keys):

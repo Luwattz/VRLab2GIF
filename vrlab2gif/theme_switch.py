@@ -10,6 +10,7 @@ from collections.abc import Callable
 from PIL import Image, ImageDraw
 
 from .appearance import AppleAppearance, PALETTES
+from .design_tokens import Radius, Size
 from .palette_image import PaletteImage
 from .motion_timing import MotionTiming
 
@@ -32,7 +33,7 @@ class ThemeSwitch(tk.Canvas):
     def __init__(self, parent, appearance: AppleAppearance, variable: tk.BooleanVar,
                  command: Callable[..., None]) -> None:
         p = appearance.px
-        self.width, self.height, self.inset = p(132), p(34), p(3)
+        self.width, self.height, self.inset = p(Size.theme[0]), p(Size.theme[1]), p(Size.segment_inset)
         self.segment_width = (self.width - 2 * self.inset) / 2
         super().__init__(parent, width=self.width, height=self.height, highlightthickness=0,
                          borderwidth=0, takefocus=True, cursor="hand2")
@@ -55,13 +56,13 @@ class ThemeSwitch(tk.Canvas):
             for index, mode in enumerate(("dark", "light"))
         }
         for mode, c in PALETTES.items():
-            track = "#2a2a2f" if mode == "dark" else "#e8e8ed"
-            selected = "#50505b" if mode == "dark" else "#ffffff"
+            track = c.track
+            selected = c.selected
             self._sources[mode] = (
-                self._surface(self.width, self.height, p(11), track, c.border, background=c.background),
-                self._surface(self.width, self.height, p(11), track, c.accent, background=c.background),
+                self._surface(self.width, self.height, p(Radius.track), track, c.border, background=c.background),
+                self._surface(self.width, self.height, p(Radius.track), track, c.accent, background=c.background),
                 self._surface(round(self.segment_width), self.height-2*self.inset,
-                              p(8), selected, selected, transparent=True),
+                              p(Radius.thumb), selected, c.accent, transparent=True),
             )
         self.assets["_fade"] = tuple(PaletteImage(self, dark, light)
                                      for dark, light in zip(self._sources["dark"], self._sources["light"]))

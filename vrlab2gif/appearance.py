@@ -1,4 +1,4 @@
-"""Apple-inspired surfaces around native, keyboard-operable Tk controls.
+"""Token-based surfaces around native, keyboard-operable Tk controls.
 
 Rounded graphics are drawn locally using system fonts. Dark and Light palettes
 cover every surface; the theme selector lives in theme_switch.py.
@@ -9,62 +9,11 @@ from __future__ import annotations
 import sys
 import tkinter as tk
 from collections.abc import Callable
-from dataclasses import dataclass
 from tkinter import font as tkfont, ttk
 
 from PIL import Image, ImageDraw, ImageTk
+from .design_tokens import PALETTES, Palette, Radius, Shadow, Size, Space, Type
 from .palette_image import PaletteImage, SurfaceImage
-
-
-@dataclass(frozen=True)
-class Palette:
-    background: str
-    surface: str
-    text: str
-    secondary: str
-    border: str
-    shadow: str
-    accent: str
-    primary: str
-    primary_hover: str
-    primary_pressed: str
-    button: str
-    button_hover: str
-    button_pressed: str
-    entry: str
-    entry_border: str
-    disabled_surface: str
-    disabled_text: str
-    selection: str
-    trough: str
-    scrollbar: str
-    scrollbar_hover: str
-    success: str
-    error: str
-
-
-PALETTES = {
-    "dark": Palette(
-        background="#161618", surface="#242427", text="#f5f5f7", secondary="#b1b1bb",
-        border="#3b3b42", shadow="#101012", accent="#80b9ff",
-        primary="#006edc", primary_hover="#0878e7", primary_pressed="#005bb9",
-        button="#38383f", button_hover="#44444d", button_pressed="#4f4f59",
-        entry="#1b1b1e", entry_border="#505058", disabled_surface="#2e2e33",
-        disabled_text="#8d8d98", selection="#0b65bc", trough="#43434c",
-        scrollbar="#696974", scrollbar_hover="#92929d", success="#80dca6",
-        error="#ffaaa3",
-    ),
-    "light": Palette(
-        background="#e8edf4", surface="#ffffff", text="#172335", secondary="#465268",
-        border="#adb9ca", shadow="#cdd6e3", accent="#005fc6",
-        primary="#0071e3", primary_hover="#0077ed", primary_pressed="#005fbe",
-        button="#e2e9f3", button_hover="#d3dfef", button_pressed="#c1d1e7",
-        entry="#f7f9fd", entry_border="#748398", disabled_surface="#edf0f5",
-        disabled_text="#788395", selection="#0064c8", trough="#c4cddd",
-        scrollbar="#8390a2", scrollbar_hover="#5c6c83", success="#24804b",
-        error="#b42318",
-    ),
-}
 
 
 def enable_dpi_awareness() -> None:
@@ -112,19 +61,16 @@ class AppleAppearance:
         self.colors = PALETTES["dark"]
         self.style = ttk.Style(root)
         available = set(tkfont.families(root))
-        preferred = (
-            (".AppleSystemUIFont", "PingFang SC", "Helvetica Neue")
-            if sys.platform == "darwin"
-            else ("Microsoft YaHei UI", "Segoe UI", "Noto Sans CJK SC")
-        )
-        family = next((name for name in preferred if name in available), "TkDefaultFont")
+        preferred = Type.mac if sys.platform == "darwin" else Type.windows
+        default = tkfont.nametofont("TkDefaultFont", root=root)
+        family = next((name for name in preferred if name in available), default.actual("family"))
         for name in ("TkDefaultFont", "TkTextFont"):
-            tkfont.nametofont(name, root=root).configure(family=family, size=10)
-        self.title_font = self.font(family, 17, "bold")
-        self.subtitle_font = self.font(family, 9)
-        self.section_font = self.font(family, 11, "bold")
-        self.hint_font = self.font(family, 9)
-        self.footer_font = self.font(family, 8)
+            tkfont.nametofont(name, root=root).configure(family=family, size=Type.body)
+        self.title_font = self.font(family, Type.title, Type.emphasis)
+        self.section_font = self.font(family, Type.section, Type.emphasis)
+        self.hint_font = self.font(family, Type.hint)
+        self.subtitle_font = self.hint_font
+        self.footer_font = self.font(family, Type.footer)
         # Build endpoint skins before showing the window. The Windows scene
         # composites the body; only the small header skins recolor per frame.
         for mode in ("dark", "light", "_fade"):
@@ -234,7 +180,7 @@ class AppleAppearance:
             borderwidth=0, bordercolor=c.surface, lightcolor=c.scrollbar,
             # Clam derives the thumb's width from arrowsize even when the
             # layout has no arrows. Zero squeezes it into a one-pixel grip.
-            darkcolor=c.scrollbar, arrowsize=self.px(7), gripcount=0,
+            darkcolor=c.scrollbar, arrowsize=self.px(Size.scrollbar), gripcount=0,
         )
         self.style.map("Apple.Vertical.TScrollbar", background=[("active", c.scrollbar_hover), ("pressed", c.scrollbar_hover)])
         self.style.configure("Page.Apple.Vertical.TScrollbar", troughcolor=c.background, bordercolor=c.background)
@@ -250,7 +196,7 @@ class AppleAppearance:
             for selected, focus, disabled in ((False, False, False), (True, False, False),
                                                (False, True, False), (True, True, False),
                                                (False, False, True)):
-                size, factor = p(20), 3
+                size, factor = p(Size.option), 3
                 image = Image.new("RGB", (size*factor, size*factor), c.surface)
                 draw = ImageDraw.Draw(image)
                 box = tuple(v*factor for v in (p(3), p(3), size-p(3), size-p(3)))
@@ -259,13 +205,13 @@ class AppleAppearance:
                 if kind == "Radiobutton":
                     draw.ellipse(box, fill=color, outline=border, width=(2 if focus else 1)*factor)
                     if selected:
-                        draw.ellipse(tuple(v*factor for v in (p(8), p(8), size-p(8), size-p(8))), fill="#ffffff")
+                        draw.ellipse(tuple(v*factor for v in (p(8), p(8), size-p(8), size-p(8))), fill=c.on_primary)
                 else:
-                    draw.rounded_rectangle(box, radius=p(3)*factor, fill=color, outline=border,
+                    draw.rounded_rectangle(box, radius=p(Radius.indicator)*factor, fill=color, outline=border,
                                            width=(2 if focus else 1)*factor)
                     if selected:
                         draw.line([(p(6)*factor, p(10)*factor), (p(9)*factor, p(13)*factor),
-                                   (p(14)*factor, p(7)*factor)], fill="#ffffff", width=p(2)*factor)
+                                   (p(14)*factor, p(7)*factor)], fill=c.on_primary, width=p(2)*factor)
                 photo = self._make_photo(image.resize((size, size), Image.Resampling.LANCZOS))
                 images.append(photo)
             element = f"Apple.{kind}.option"
@@ -276,7 +222,7 @@ class AppleAppearance:
             self.style.layout(style, [(element, {"side": "left", "sticky": "w"}),
                                       (f"{kind}.padding", {"sticky": "nsew", "children": [
                                           (f"{kind}.label", {"sticky": "nsew"})]})])
-            self.style.configure(style, background=c.surface, foreground=c.text, padding=(0, p(2)))
+            self.style.configure(style, background=c.surface, foreground=c.text, padding=(0, p(Space.micro)))
             self.style.map(style, background=[("active", c.surface)], foreground=[("disabled", c.disabled_text)])
 
     def _native_titlebar(self, window: tk.Misc | None = None) -> None:
@@ -338,7 +284,7 @@ class AppleAppearance:
                 (0, 0, width * factor - 1, height * factor - 1),
                 radius=radius * factor, fill=self.colors.accent,
             )
-            inset = self.px(3)
+            inset = self.px(Size.focus)
         draw.rounded_rectangle(
             (inset * factor, inset * factor, (width - inset) * factor - 1, (height - inset) * factor - 1),
             radius=max(1, radius - inset) * factor, fill=fill,
@@ -349,14 +295,14 @@ class AppleAppearance:
     def _buttons(self) -> None:
         c = self.colors
         for name, normal, hover, pressed, foreground in (
-            ("Primary", c.primary, c.primary_hover, c.primary_pressed, "#ffffff"),
+            ("Primary", c.primary, c.primary_hover, c.primary_pressed, c.on_primary),
             ("Secondary", c.button, c.button_hover, c.button_pressed, c.text),
             ("Disclosure", c.surface, c.button, c.button_hover, c.accent if self.mode == "light" else c.secondary),
             ("Inline", c.surface, c.button, c.button_hover, c.accent),
         ):
             compact = name == "Inline"
             images = [self.rounded_image(
-                self.px(160), self.px(64), color, radius=self.px(7 if compact else 10), focused=focus,
+                self.px(160), self.px(64), color, radius=self.px(Radius.inline if compact else Radius.button), focused=focus,
                 outline=c.entry_border if name == "Secondary" and self.mode == "light" and color != c.disabled_surface else None,
             ) for color, focus in ((normal, False), (hover, False), (pressed, False), (c.disabled_surface, False), (normal, True))]
             element = f"Apple.{name}.button"
@@ -364,8 +310,9 @@ class AppleAppearance:
                 element, "image", images[0],
                 ("disabled", images[3]), ("pressed", images[2]),
                 ("active", images[1]), ("focus", images[4]),
-                border=self.px(8 if compact else 13), width=self.px(24 if compact else 36),
-                height=self.px(22 if compact else 36), padding=0, sticky="nsew",
+                border=self.px(Radius.inline + 1 if compact else Radius.button + Size.focus),
+                width=self.px(Size.inline if compact else Size.button),
+                height=self.px(Size.inline if compact else Size.button), padding=0, sticky="nsew",
             )
             style_name = f"{name}.TButton"
             self.style.layout(style_name, [(element, {"sticky": "nsew", "children": [
@@ -375,7 +322,7 @@ class AppleAppearance:
             ]})])
             self.style.configure(
                 style_name, foreground=foreground, background=c.surface,
-                padding=(self.px(6), self.px(2)) if compact else (self.px(12), self.px(7)),
+                padding=(self.px(Space.tight), self.px(Space.micro)) if compact else (self.px(Space.md), self.px(Size.field_pad)),
                 font=self.hint_font if compact else "TkDefaultFont",
                 anchor="center", borderwidth=0, width=0,
             )
@@ -384,7 +331,7 @@ class AppleAppearance:
     def _entries(self) -> None:
         c = self.colors
         images = [self.rounded_image(
-            self.px(160), self.px(64), color, radius=self.px(9),
+            self.px(160), self.px(64), color, radius=self.px(Radius.entry),
             outline=outline, focused=focus,
         ) for color, outline, focus in (
             (c.entry, c.entry_border, False),
@@ -393,7 +340,8 @@ class AppleAppearance:
         )]
         self.style.element_create(
             "Apple.Entry.field", "image", images[0], ("disabled", images[2]),
-            ("focus", images[1]), border=self.px(11), width=self.px(32), height=self.px(32), padding=0, sticky="nsew",
+            ("focus", images[1]), border=self.px(Radius.entry + 2),
+            width=self.px(Size.entry), height=self.px(Size.entry), padding=0, sticky="nsew",
         )
         self.style.layout("Apple.TEntry", [("Apple.Entry.field", {"sticky": "nsew", "children": [
             ("Entry.padding", {"sticky": "nsew", "children": [
@@ -401,9 +349,9 @@ class AppleAppearance:
             ]}),
         ]})])
         self.style.configure(
-            "Apple.TEntry", padding=(self.px(10), self.px(7)),
+            "Apple.TEntry", padding=(self.px(Space.compact), self.px(Size.field_pad)),
             fieldbackground=c.entry, foreground=c.text, insertcolor=c.text,
-            selectbackground=c.selection, selectforeground="#ffffff", borderwidth=0,
+            selectbackground=c.selection, selectforeground=c.on_primary, borderwidth=0,
         )
         self.style.map(
             "Apple.TEntry", foreground=[("disabled", c.disabled_text)],
@@ -412,14 +360,14 @@ class AppleAppearance:
 
     def _progress(self) -> None:
         c = self.colors
-        for name, color in (("trough", c.trough), ("pbar", c.primary)):
+        for name, color in (("trough", c.trough), ("pbar", c.progress)):
             image = self.rounded_image(
-                self.px(160), self.px(6), color, radius=self.px(3),
+                self.px(160), self.px(Size.progress), color, radius=self.px(Radius.progress),
                 background=c.surface if name == "trough" else c.trough,
             )
             self.style.element_create(
                 f"Apple.Progress.{name}", "image", image,
-                border=self.px(3), width=self.px(16), height=self.px(6), padding=0, sticky="nsew",
+                border=self.px(Radius.progress), width=self.px(Space.lg), height=self.px(Size.progress), padding=0, sticky="nsew",
             )
         self.style.layout("Apple.Horizontal.TProgressbar", [
             ("Apple.Progress.trough", {"sticky": "nsew", "children": [
@@ -433,7 +381,7 @@ from .sliding_segments import SlidingSegments as SegmentedPages
 class RoundedCard(tk.Frame):
     """A resizable theme-aware surface around native Tk controls."""
 
-    def __init__(self, parent: tk.Misc, appearance: AppleAppearance, *, padding: int = 20) -> None:
+    def __init__(self, parent: tk.Misc, appearance: AppleAppearance, *, padding: int = Space.xl) -> None:
         super().__init__(parent, background=appearance.colors.background, borderwidth=0, highlightthickness=0)
         self.appearance = appearance
         self._photo: ImageTk.PhotoImage | None = None
@@ -461,16 +409,17 @@ class RoundedCard(tk.Frame):
             self._size = (width, height)
             # Antialias a small shared tile once. Stretch only its flat strips;
             # resizing an entire high-DPI card during a page click blocks Tk.
-            edge = self.appearance.px(16)+4
+            shadow = self.appearance.px(Shadow.offset_y)
+            edge = self.appearance.px(Radius.card) + shadow + 2
             tile_size = 2*edge+8
             if not hasattr(self.appearance, "_card_tiles"):
                 tiles = []
                 for mode, c in PALETTES.items():
                     image = Image.new("RGB", (tile_size*2, tile_size*2), c.background)
                     draw = ImageDraw.Draw(image)
-                    radius = self.appearance.px(16)*2
-                    draw.rounded_rectangle((2, 4, (tile_size-1)*2, tile_size*2-1), radius=radius, fill=c.shadow)
-                    draw.rounded_rectangle((2, 0, (tile_size-1)*2, (tile_size-2)*2), radius=radius,
+                    radius = self.appearance.px(Radius.card)*2
+                    draw.rounded_rectangle((2, shadow*2, (tile_size-1)*2, tile_size*2-1), radius=radius, fill=c.shadow)
+                    draw.rounded_rectangle((2, 0, (tile_size-1)*2, (tile_size-shadow)*2), radius=radius,
                                           fill=c.surface, outline=c.border, width=2 if mode == "light" else 1)
                     tiles.append(image.resize((tile_size, tile_size), Image.Resampling.LANCZOS))
                 self.appearance._card_tiles = tiles
@@ -498,16 +447,23 @@ class RoundedCard(tk.Frame):
 class ScrollArea(ttk.Frame):
     """Keep actions visible while forms remain usable at large system text sizes."""
 
-    def __init__(self, parent: tk.Misc, appearance: AppleAppearance) -> None:
-        super().__init__(parent, style="Window.TFrame")
+    def __init__(self, parent: tk.Misc, appearance: AppleAppearance, *, modal=False) -> None:
+        style = "TFrame" if modal else "Window.TFrame"
+        super().__init__(parent, style=style, width=1, height=1)
+        # The outer grid needs only the document height. Propagating the
+        # temporary scrollbar width can leave Tk using the previous page size.
+        self.grid_propagate(False)
         self.appearance = appearance
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
-        self.canvas = tk.Canvas(self, background=appearance.colors.background, highlightthickness=0, borderwidth=0, takefocus=False)
+        color = appearance.colors.surface if modal else appearance.colors.background
+        self.canvas = tk.Canvas(self, width=1, height=1, background=color,
+                                highlightthickness=0, borderwidth=0, takefocus=False)
         self.canvas.grid(row=0, column=0, sticky="nsew")
-        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview, style="Page.Apple.Vertical.TScrollbar")
+        self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview,
+                                       style="Apple.Vertical.TScrollbar" if modal else "Page.Apple.Vertical.TScrollbar")
         self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.content = ttk.Frame(self.canvas, style="Window.TFrame")
+        self.content = ttk.Frame(self.canvas, style=style)
         self.window = self.canvas.create_window((0, 0), window=self.content, anchor="nw")
         self._scrolling = False
         self._layout_id: str | None = None
@@ -522,7 +478,9 @@ class ScrollArea(ttk.Frame):
         root.bind("<Button-4>", self._wheel, add="+")
         root.bind("<Button-5>", self._wheel, add="+")
         root.bind("<FocusIn>", self._focus, add="+")
-        appearance.subscribe(self._recolor)
+        # A modal dialog holds the grab. Don't retain it on the long-lived theme.
+        if not modal:
+            appearance.subscribe(self._recolor)
 
     def _recolor(self) -> None:
         self.canvas.configure(background=self.appearance.colors.background)
@@ -547,6 +505,10 @@ class ScrollArea(ttk.Frame):
         if int(float(self.canvas.itemcget(self.window, "width"))) != width:
             self.canvas.itemconfigure(self.window, width=width)
         requested = self.content.winfo_reqheight()
+        # Let grid allocate a form's natural height, then shrink the viewport
+        # if the window is short. Never request the expanded viewport height.
+        if int(self.cget("height")) != requested:
+            self.configure(height=requested)
         height = max(requested, viewport)
         if int(float(self.canvas.itemcget(self.window, "height"))) != height:
             self.canvas.itemconfigure(self.window, height=height)
@@ -555,7 +517,7 @@ class ScrollArea(ttk.Frame):
         if scrolling != self._scrolling:
             self._scrolling = scrolling
             if scrolling:
-                self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(3, 0))
+                self.scrollbar.grid(row=0, column=1, sticky="ns", padx=(self.appearance.px(Space.xs), 0))
             else:
                 self.scrollbar.grid_remove()
                 self.canvas.yview_moveto(0)
@@ -586,8 +548,8 @@ class ScrollArea(ttk.Frame):
         viewport = self.canvas.winfo_height()
         height = max(self.content.winfo_height(), 1)
         if widget.winfo_height() > viewport:
-            self.canvas.yview_moveto(max(0, top - 8) / height)
+            self.canvas.yview_moveto(max(0, top - self.appearance.px(Space.sm)) / height)
         elif top < visible_top:
-            self.canvas.yview_moveto(max(0, top - 12) / height)
+            self.canvas.yview_moveto(max(0, top - self.appearance.px(Space.md)) / height)
         elif bottom > visible_top + viewport:
-            self.canvas.yview_moveto((bottom - viewport + 12) / height)
+            self.canvas.yview_moveto((bottom - viewport + self.appearance.px(Space.md)) / height)

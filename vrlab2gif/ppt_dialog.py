@@ -6,7 +6,8 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from .appearance import AppleAppearance, window_work_area
+from .appearance import AppleAppearance, ScrollArea, window_work_area
+from .design_tokens import Size, Space
 from .ppt import PptOptions, _title_for
 
 
@@ -50,44 +51,59 @@ class PptExportDialog(tk.Toplevel):
         self.configure(background=appearance.colors.surface)
         self.resizable(False, False)
         p = appearance.px
-        outer = ttk.Frame(self, padding=p(16))
-        outer.pack(fill="both", expand=True)
+        left, top, screen_w, screen_h = window_work_area(parent)
+        parent_width = parent.winfo_width() if parent.winfo_viewable() else screen_w
+        width = min(p(Size.dialog_width), parent_width, screen_w - p(Space.xxl))
+        padding = p(Space.lg)
+        wrap = width - 2 * padding - p(Size.scrollbar + Space.sm)
+        panel = ttk.Frame(self, padding=(padding, p(Space.md)))
+        panel.pack(fill="both", expand=True)
+        panel.columnconfigure(0, weight=1)
+        panel.rowconfigure(0, weight=1)
+        self.scroll_area = ScrollArea(panel, appearance, modal=True)
+        self.scroll_area.grid(row=0, column=0, sticky="nsew")
+        outer = self.scroll_area.content
         outer.columnconfigure(1, weight=1)
-        ttk.Label(outer, text="导出 PowerPoint", style="Section.TLabel").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, p(6)))
-        note = ttk.Label(outer, text=f"使用上次生成的 {len(paths)} 个 GIF，每个 GIF 一页，保留完整动画。", style="Hint.TLabel")
-        note.grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, p(10)))
-        self.title_entry = ttk.Entry(outer, textvariable=self.title_var, style="Apple.TEntry", width=42)
-        self.footer_entry = ttk.Entry(outer, textvariable=self.footer_var, style="Apple.TEntry")
+        ttk.Label(outer, text="导出 PowerPoint", style="Section.TLabel").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, p(Space.tight)))
+        note = ttk.Label(outer, text=f"使用上次生成的 {len(paths)} 个 GIF，每个 GIF 一页，保留完整动画。", style="Hint.TLabel", wraplength=wrap)
+        note.grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, p(Space.compact)))
+        self.title_entry = ttk.Entry(outer, textvariable=self.title_var, style="Apple.TEntry", width=1)
+        self.footer_entry = ttk.Entry(outer, textvariable=self.footer_var, style="Apple.TEntry", width=1)
         for row, label, entry in ((2, "报告标题", self.title_entry), (3, "页脚名称", self.footer_entry)):
-            ttk.Label(outer, text=label).grid(row=row, column=0, sticky="w", padx=(0, p(10)))
-            entry.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(0, p(8)))
-        ttk.Label(outer, text="导出内容").grid(row=4, column=0, sticky="nw", padx=(0, p(10)))
+            ttk.Label(outer, text=label).grid(row=row, column=0, sticky="w", padx=(0, p(Space.compact)))
+            entry.grid(row=row, column=1, columnspan=2, sticky="ew", pady=(0, p(Space.sm)))
+        ttk.Label(outer, text="导出内容").grid(row=4, column=0, sticky="nw", padx=(0, p(Space.compact)))
         choices = ttk.Frame(outer)
-        choices.grid(row=4, column=1, columnspan=2, sticky="ew", pady=(0, p(8)))
+        choices.grid(row=4, column=1, columnspan=2, sticky="ew", pady=(0, p(Space.sm)))
         ttk.Radiobutton(choices, text="全部已生成的 GIF", value=False, variable=self.collections_var, style="Apple.TRadiobutton").pack(anchor="w")
         collections = sum(path.stem in ("collection_all_angles", "collection_all_views") for path in paths)
         ttk.Radiobutton(choices, text=f"仅合集（{collections} 页）", value=True, variable=self.collections_var, style="Apple.TRadiobutton",
-                        state="normal" if collections else "disabled").pack(anchor="w", pady=(p(3), 0))
-        ttk.Label(outer, text="保存到").grid(row=5, column=0, sticky="w", padx=(0, p(10)))
-        self.path_entry = ttk.Entry(outer, textvariable=self.path_var, style="Apple.TEntry")
-        self.path_entry.grid(row=5, column=1, sticky="ew", pady=(0, p(8)))
-        ttk.Button(outer, text="更改…", command=self.browse, style="Secondary.TButton").grid(row=5, column=2, padx=(p(6), 0), pady=(0, p(8)))
-        ttk.Checkbutton(outer, text="完成后打开 PPT", variable=self.open_var, style="Apple.TCheckbutton").grid(row=6, column=1, columnspan=2, sticky="w", pady=(0, p(8)))
-        details = "LumiDyna 版式：16:9 白底；微软雅黑 24 pt 橙色标题；\n母版上下横线、页脚和自动页码。GIF 等比例居中，不裁切。\n在桌面 PowerPoint 的幻灯片放映中查看动画。"
-        ttk.Label(outer, text=details, style="Hint.TLabel").grid(row=7, column=0, columnspan=3, sticky="w", pady=(0, p(5)))
-        ttk.Label(outer, text="新导出默认使用未占用的文件名；自选同名文件会在成功后替换。", style="Hint.TLabel").grid(row=8, column=0, columnspan=3, sticky="w")
-        ttk.Label(outer, textvariable=self.error_var, foreground=appearance.colors.error, wraplength=p(510)).grid(row=9, column=0, columnspan=3, sticky="ew", pady=p(5))
-        actions = ttk.Frame(outer)
-        actions.grid(row=10, column=0, columnspan=3, sticky="ew")
+                        state="normal" if collections else "disabled").pack(anchor="w", pady=(p(Space.xs), 0))
+        ttk.Label(outer, text="保存到").grid(row=5, column=0, sticky="w", padx=(0, p(Space.compact)))
+        self.path_entry = ttk.Entry(outer, textvariable=self.path_var, style="Apple.TEntry", width=1)
+        self.path_entry.grid(row=5, column=1, sticky="ew", pady=(0, p(Space.sm)))
+        ttk.Button(outer, text="更改…", command=self.browse, style="Secondary.TButton").grid(row=5, column=2, padx=(p(Space.tight), 0), pady=(0, p(Space.sm)))
+        ttk.Checkbutton(outer, text="完成后打开 PPT", variable=self.open_var, style="Apple.TCheckbutton").grid(row=6, column=1, columnspan=2, sticky="w", pady=(0, p(Space.sm)))
+        details = ("LumiDyna 版式采用 16:9 白底、微软雅黑 24 pt 橙色标题、母版横线、页脚和自动页码。"
+                   "GIF 等比例居中显示，可在桌面 PowerPoint 放映时查看动画。")
+        ttk.Label(outer, text=details, style="Hint.TLabel", wraplength=wrap).grid(
+            row=7, column=0, columnspan=3, sticky="w", pady=(0, p(Space.sm)))
+        ttk.Label(outer, text="默认使用新文件名。自选同名文件会在导出成功后替换。",
+                  style="Hint.TLabel", wraplength=wrap).grid(row=8, column=0, columnspan=3, sticky="w")
+        ttk.Label(panel, textvariable=self.error_var, foreground=appearance.colors.error,
+                  wraplength=wrap).grid(row=1, column=0, sticky="ew", pady=p(Space.xs))
+        actions = ttk.Frame(panel)
+        actions.grid(row=2, column=0, sticky="ew")
         actions.columnconfigure(1, weight=1)
         ttk.Button(actions, text="恢复默认", command=self.restore_defaults, style="Disclosure.TButton").grid(row=0, column=0)
-        ttk.Button(actions, text="取消", command=self.destroy, style="Secondary.TButton").grid(row=0, column=2, padx=(0, p(6)))
+        ttk.Button(actions, text="取消", command=self.destroy, style="Secondary.TButton").grid(row=0, column=2, padx=(0, p(Space.tight)))
         self.export_button = ttk.Button(actions, text="导出 PPT", command=self.confirm, style="Primary.TButton")
         self.export_button.grid(row=0, column=3)
         self.bind("<Escape>", lambda event: self.destroy())
         self.update_idletasks()
-        width, height = self.winfo_reqwidth(), self.winfo_reqheight()
-        left, top, screen_w, screen_h = window_work_area(parent)
+        parent_height = parent.winfo_height() if parent.winfo_viewable() else screen_h
+        height = min(panel.winfo_reqheight() - self.scroll_area.winfo_reqheight() + outer.winfo_reqheight(),
+                     parent_height, screen_h - p(Space.xxl * 2))
         x = max(left, min(parent.winfo_rootx() + (parent.winfo_width()-width)//2, left+screen_w-width))
         y = max(top, min(parent.winfo_rooty() + (parent.winfo_height()-height)//2, top+screen_h-height))
         self.geometry(f"{width}x{height}{x:+d}{y:+d}")

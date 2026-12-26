@@ -38,7 +38,7 @@ VRLab 2024 R1 的 COM 导出文件名使用索引，与手动菜单导出的角�
 
 分页切换保留输入路径、参数、角度范围、日志和各页滚动位置。Ctrl+Tab / Ctrl+Shift+Tab 可前后切页。角度筛选标签显示“已设”或“检查”，提醒隐藏页上的筛选仍然生效；清除筛选后恢复普通标签。生成中分页仍可切换，处理失败自动显示日志页；在其他页面拖入新文件或文件夹会返回生成设置页。
 
-分页设计参考 apple-design 技能中的导航定位、分组、字体层级和即时反馈原则；该技能没有专门的分页模板，共享底座和选中块是针对本应用的具体设计。控件使用系统字体，分页和主题均采用分段滑块并保留键盘操作；切换立即响应，Dark/Light 配色及显示缩放同步适配。
+源码界面遵循 [VRLab2GIF 设计规范](DESIGN.md)，以 Fluent 2 为主，保留分段滑块、系统字体和键盘操作。默认窗口约 700×450，支持缩小到 360×360 逻辑像素。窄窗口下浏览按钮和参数自动换行，表单可滚动，生成与取消操作仍可见。
 
 原生视角文件转换需要 **Windows、本机已安装并注册的 Ansys Virtual Reality Lab，以及可用授权**。导出接口要求显示 VRLab 窗口，运行期间会短暂出现。首次验证原生文件转换建议使用 [官方样例](samples/ansys-vrlab/README.md)，角度筛选留空。PNG 文件夹转换不调用 Ansys。
 
@@ -99,7 +99,10 @@ python main.py
 
 ## 验证
 
+修改界面前先读 [DESIGN.md](DESIGN.md)、[项目技能](.agents/skills/vrlab2gif-ui/SKILL.md) 与 [设计令牌](vrlab2gif/design_tokens.py)。在有交互桌面的 Windows 上执行以下命令。第一条命令使用虚构路径，截图只包含本应用窗口的客户区。每次运行在 `.test-design` 下新建目录，打开其中的 `index.html` 逐张检查，`report.json` 记录窗口尺寸和对比度。修复问题后重新执行。
+
 ```powershell
+python tools/review_ui.py
 python -m unittest discover -s tests -v
 python main.py --smoke-test
 ```
